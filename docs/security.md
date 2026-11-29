@@ -55,9 +55,11 @@ securityContext: `allowPrivilegeEscalation: false`,
 `runAsUser`) is declared only where the image already runs as that uid
 *and* its data dirs are that uid's: postgres in keycloak (999),
 mariadb/redis (999), woodpecker (1000), awx-ee (1000), renovate
-(12021), matrix-receiver (65532), the de-rooted app containers
-openwebui, homepage, wiki-js and keycloak (1000; host dirs chowned to
-1000 where they exist), the wiki-js postgres sidecar (70 — the alpine
+(12021), matrix-receiver (65532), the de-rooted app containers openwebui, homepage, wiki-js and keycloak
+(1000; host dirs chowned to 1000 where they exist), nextcloud's fpm,
+nginx and cron containers (33 — the debian fpm image's www-data; the
+media and html trees stayed on uid 33 throughout, db-dump runs as
+999), the wiki-js postgres sidecar (70 — the alpine
 image's postgres user; the 2026-11-27 failure was `runAsUser: 999`,
 wrong for alpine, not a data-dir ownership problem), and forgejo
 (1000, the `-rootless` image; the data tree was restructured to the
@@ -71,10 +73,6 @@ the root-owned image workdir and dies as uid 1000.
 Several images run as root *and* exercise root capabilities in their
 entrypoint, so they carry no container securityContext at all — dropped
 capabilities break them at runtime:
-
-- nextcloud app and cron containers: the entrypoint creates lock files
-  in www-data-owned dirs and su's down to www-data; crond needs
-  CAP_SETGID. mariadb, redis and db-dump keep their hardening.
 
 - hermes: s6-overlay image like forgejo; its fix-attrs service needs
   root capabilities and s6 tears the service tree down without them.
@@ -91,10 +89,9 @@ dropped on 2026-11-28: the same privilege model, at the cost of the
 in-cluster alerting and restore workflow. The seed-config and rclone
 containers keep their full hardening.
 
-Nextcloud de-rooting is researched and designed in
-[nextcloud-deroot.md](nextcloud-deroot.md) (2026-11-28; recommendation:
-debian fpm image + nginx sidecar, all containers non-root). Hermes and
-backup's restic remain roadmap items.
+Nextcloud was de-rooted 2026-11-28 — record in
+[nextcloud.md](nextcloud.md). Hermes and backup's restic remain roadmap
+items.
 
 Namespace PSA labels mirror this: `enforce: restricted` on ansible,
 cert-manager and renovate; explicit `enforce: privileged` on the
