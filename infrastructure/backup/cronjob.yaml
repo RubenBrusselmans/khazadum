@@ -113,11 +113,16 @@ spec:
                   # remove stale locks left behind by runs that were killed
                   # unlock only removes locks older than 30 minutes
                   /usr/bin/restic unlock
+                  # k3s data-dir: state children excluded, PVC storage covered.
+                  # After every k3s upgrade re-check for new data-dir children.
                   /usr/bin/restic backup /data \
                     --exclude=/data/backups \
                     --exclude=/data/media \
                     --exclude=/data/gaming \
-                    --exclude=/data/k3s/ \
+                    --exclude=/data/k3s/agent \
+                    --exclude=/data/k3s/data \
+                    --exclude=/data/k3s/server \
+                    --exclude='/data/k3s/storage/pvc-*prometheus-db*' \
                     --exclude=/data/nextcloud/mariadb \
                     --exclude=/data/ai/openwebui/cache \
                     --exclude=/data/jellyfin/cache \
