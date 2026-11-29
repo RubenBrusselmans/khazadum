@@ -10,6 +10,9 @@ These cover application data only. The k3s state itself can be rebuilt from git 
 
 - restic: because rclone does not provide encryption and deduplication.
 - rclone: like rsync but for cloud providers, including Proton Drive.
+- The job pod has a fixed `hostname: backup`, so restic finds a parent
+  snapshot and nightly runs only read changed files (~16 min instead of
+  ~42 min). Do not remove it: without it every run is a full read.
 
 Restic does the backup work, and rclone is the pipe to Proton Drive.
 
