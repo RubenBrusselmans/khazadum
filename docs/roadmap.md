@@ -53,13 +53,30 @@ is ever recreated).
 4. Target: `restricted` wherever pods already run non-root; `baseline`
    only where images require root starts (linuxserver s6, hermes
    bootstrap).
+5. Storage root and backup: the provisioner root stays at
+   `/data/crypt/k3s/storage`, inside the k3s data-dir. The blanket
+   restic exclude `/data/k3s/` is replaced by enumerating the state
+   children (`agent`, `data`, `server`) so PVC data becomes covered —
+   restic cannot re-include inside an excluded directory (gitignore
+   semantics), so this is a replacement, not a hole punched in the
+   blanket. Grounded in a tower audit of the data-dir: `agent` =
+   certs/kubeconfigs/containerd (re-pullable), `data` = per-version
+   asset cache (re-extractable), `server` = live kine/sqlite + tls
+   (a live-copied sqlite restores as a corrupt-state trap; rebuild
+   from git), `storage` = PV data (the app data to cover). The
+   prometheus TSDB PVC gets one churn-control exclude; grafana,
+   alertmanager and loki are covered (grafana's DB is the only
+   non-regenerable observability content). Accepted cost: re-verify
+   the exclude list after every k3s upgrade (recheck line,
+   [reboot-cluster.md](reboot-cluster.md)). Step 1 additionally makes
+   the root k3s-owned via the flag, defusing the CM objectset bomb.
 
 ### Verified groundwork (cluster facts, 2026-11-29)
 
-- The k3s local-path provisioner currently roots at
-  `/data/crypt/k3s/storage` — which sits inside the k3s data-dir
-  (`--data-dir=/data/crypt/k3s`; layout agent/data/server/storage).
-  See step 1 for why that must move before any PVC migration.
+- The k3s local-path provisioner roots at `/data/crypt/k3s/storage`,
+  inside the k3s data-dir (`--data-dir=/data/crypt/k3s`; layout
+  agent/data/server/storage). Decision 5 keeps it there and covers it
+  in backups instead of relocating it; step 1 makes it k3s-owned.
 - PSA admission validates only the pod spec; PVC→PV backing is not
   followed (documented behavior). A hostPath-backed static PV is
   invisible to PSA behind its PVC.
@@ -67,8 +84,9 @@ is ever recreated).
   be generous up front; PVC deletion destroys data → every PVC and
   static PV gets `kustomize.toolkit.fluxcd.io/prune: "disabled"` (with
   `prune: true` on every app KS this is load-bearing, not decorative).
-- restic excludes `/data/k3s/` wholesale and mounts host `/data/crypt`
-  at `/data`, so all exclude paths are container-internal.
+- restic mounts host `/data/crypt` at `/data`, so all exclude paths
+  are container-internal; the blanket `/data/k3s/` exclude is replaced
+  per decision 5.
 - Capacity, verified on tower via ssh: `/data/crypt` 2.9T total, 950G
   free; media tree 1.4T → copying media is impossible; only a
   same-dataset `mv` would work (not needed with decision 2).
@@ -84,12 +102,12 @@ is ever recreated).
   kube-system stays unlabeled — svclb-traefik uses hostPorts 80/443
   (not hostNetwork), which baseline also forbids.
 
-### Step 1: relocate the local-path root out of the k3s data-dir (operator, host task)
+### Step 1: flag-owned storage root + backup carve-out (operator host task + backup PR)
 
-`/data/crypt/k3s` is the k3s data-dir, so the blanket restic exclude
-`/data/k3s/` must stay — and PVC data must not live under it, or app
-data silently loses backup coverage (the observability chart PVCs are
-fine where they are: TSDBs are meant to be excluded).
+The root stays at `/data/crypt/k3s/storage` (decision 5). Two changes
+make PVC data safe here: the backup swap below covers `storage/`, and
+the flag makes the root k3s-owned instead of a hand edit defying an
+objectset.
 
 The current root is set in the hand-edited `local-path-config`
 ConfigMap (kube-system). That CM is not ownerless: it carries
@@ -104,33 +122,45 @@ operator's normal ssh user). Treat it as a time bomb: the flag makes
 the desired path the k3s-owned truth instead of an edit living in
 defiance of an objectset.
 
-- Change: add `--default-local-storage-path=/data/crypt/k3s-storage`
-  beside `--data-dir` in the host k3s config → commit → `systemctl cat
+- Change (host): add
+  `--default-local-storage-path=/data/crypt/k3s/storage` beside
+  `--data-dir` in the NixOS k3s config → rebuild → `systemctl cat
   k3s` must show the flag in the generated unit → restart k3s (brief
   apiserver blip; workloads keep running; the ExecStartPre mountpoint
   guard on `/data/crypt` already exists).
+- Change (backup): in `infrastructure/backup/cronjob.yaml`, replace
+  `--exclude=/data/k3s/` with `--exclude=/data/k3s/agent`,
+  `--exclude=/data/k3s/data`, `--exclude=/data/k3s/server` and
+  `--exclude=/data/k3s/storage/pvc-*prometheus-db*` (TSDB churn
+  control). Independent of the host task; verify with a manual backup
+  job — `restic ls latest` shows the storage PVC dirs except
+  prometheus.
 - Proof gates, mandatory and in order:
-  1. CM readback: `config.json` shows `/data/crypt/k3s-storage` and
+  1. CM readback: `config.json` shows `/data/crypt/k3s/storage` and
      managedFields manager is the k3s deploy controller, no longer
      `deploy@tower`.
   2. End-to-end provisioning: scratch namespace + throwaway PVC + a
      consumer pod (local-path is `WaitForFirstConsumer` and will not
      bind without one) → the resulting PV's `spec.local.path` starts
-     with `/data/crypt/k3s-storage` → delete all three. Config state
+     with `/data/crypt/k3s/storage` → delete all three. Config state
      alone proves nothing.
   3. Recheck line in [reboot-cluster.md](reboot-cluster.md): after
-     every k3s upgrade, re-confirm the CM path and the flag. Embedded
-     addon re-rendering can revert it; the failure is silent — new
-     PVCs land at `/var/lib/rancher/k3s/storage` (unencrypted,
-     unsnapshotted, unexcluded, on the 93%-full nvme) and would be
-     discovered by absence, months later.
-- Fallback if the flag does not regenerate the CM: hand-edit the CM to
-  the new root (the mechanism already used once), accepting it stays
-  hand state; the recheck line then covers it.
+     every k3s upgrade, re-confirm the CM path, the flag, and that all
+     non-storage children of the data-dir are still restic-excluded.
+     Embedded addon re-rendering can revert the CM; the failure is
+     silent — new PVCs land at `/var/lib/rancher/k3s/storage`
+     (unencrypted, unsnapshotted, outside restic's `/data` source, on
+     the 93%-full nvme) and would be discovered by absence, months
+     later. A k3s upgrade can also add data-dir children the exclude
+     list does not know (silent backup bloat).
+- Fallback if the flag does not regenerate the CM: keep the existing
+  hand edit (the mechanism already used once); the recheck line then
+  covers it.
 - The four existing observability PVs are untouched: PVs embed absolute
-  `spec.local.path` and keep serving from the old root, which remains
-  inside `/data/k3s/` → TSDBs stay restic-excluded with zero
-  migrations.
+  `spec.local.path` and keep serving from the current root — zero
+  migrations. Once the exclude flip lands they are restic-covered
+  except the prometheus TSDB (churn glob); grafana's DB — the only
+  non-regenerable observability content — gains backup coverage.
 
 ### Step 2: PVC conventions in git (small PR)
 
@@ -226,16 +256,17 @@ Mechanics, identical for every app:
 Restic exclude remap (spread over the PRs; restic glob semantics: `*`
 does not cross `/`):
 
-- `/data/k3s/` stays excluded forever (step 1 makes that permanent —
-  no pattern gymnastics needed, app PVC data at the new root is simply
-  covered)
+- `/data/k3s/agent`, `/data/k3s/data`, `/data/k3s/server` stay
+  excluded forever (decision 5: state children); app PVC data under
+  `storage/` is simply covered. After every k3s upgrade, re-check that
+  new data-dir children are excluded too (recheck line).
 - `/data/nextcloud/mariadb` →
-  `/data/crypt/k3s-storage/pvc-*_nextcloud_mariadb-data`
+  `/data/k3s/storage/pvc-*_nextcloud_mariadb-data`
 - `/data/jellyfin/cache` and `/data/jellyfin/.cache` →
-  `/data/crypt/k3s-storage/pvc-*_jellyfin_jellyfin-config/cache` and
+  `/data/k3s/storage/pvc-*_jellyfin_jellyfin-config/cache` and
   `.../pvc-*_jellyfin_jellyfin-config/.cache`
 - `/data/ai/openwebui/cache` →
-  `/data/crypt/k3s-storage/pvc-*_openwebui_openwebui-data/cache`
+  `/data/k3s/storage/pvc-*_openwebui_openwebui-data/cache`
 - `/data/backups`, `/data/media`, `/data/gaming`, `/data/unifictl/...`
   unchanged (host-side, not k8s)
 
