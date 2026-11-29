@@ -173,8 +173,12 @@ Details: [docs/secrets.md](docs/secrets.md).
 - Every app and infra component ships a default-deny ingress
   NetworkPolicy with a traefik allow rule, like
   `apps/*/networkpolicy.yaml`.
-- Persistent data is hostPath at `/data/crypt/<app>/...`,
-  `type: DirectoryOrCreate`.
+- Persistent data is claimed through per-app PVCs (`apps/<app>/pvc.yaml`,
+  `storageClassName: local-path`, generous sizes — no volume expansion,
+  prune-disabled annotation; `kubectl delete pvc` destroys data). Shared
+  host-owned data (media tree) uses static hostPath-backed PV pairs.
+  Details and the hostPath→PVC migration recipe:
+  [docs/deploying-apps.md](docs/deploying-apps.md).
 - Forgejo (app `git`) is Flux's own git source: if git is down, Flux can't
   see new commits but running apps keep working. Push to
   `https://git.khazadum.net/ruben/khazadum.git`.

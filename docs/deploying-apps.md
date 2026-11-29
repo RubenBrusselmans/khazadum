@@ -3,8 +3,15 @@
 Conventions that apply to every app:
 
 - Every app owns its namespace (`apps/<app>/namespace.yaml`, deploys into it).
-- Persistent data is hostPath at `/data/crypt/<app>/...`,
-  `type: DirectoryOrCreate`.
+- Persistent data is claimed through per-app PVCs (`apps/<app>/pvc.yaml`,
+  `storageClassName: local-path`). The provisioner creates the directory
+  under `/data/crypt/k3s/storage/` (derived from the k3s data-dir) and
+  restic covers it. Sizes are generous up front — local-path has no
+  volume expansion. Every PVC carries the
+  `kustomize.toolkit.fluxcd.io/prune: "disabled"` annotation: reclaim is
+  Delete, so `kubectl delete pvc` destroys data and the annotation keeps
+  Flux prune from ever touching it. Exception: shared host-owned data
+  (the media tree) uses static hostPath-backed PV pairs — see below.
 - Image refs are digest-pinned (`repo:tag@sha256:<digest>`) and updated by
   Renovate ([renovate.md](renovate.md)). Resolve a digest once with
   `docker buildx imagetools inspect <ref>`.
@@ -86,3 +93,48 @@ Wiring a new app is two edits (the Flux Kustomization in
 `clusters/khazadum/apps/` + the entry in that folder's `kustomization.yaml`)
 plus the manifest folder. Infra apps use `clusters/khazadum/infrastructure/`
 instead.
+
+## Static PVs (shared, host-owned data)
+
+Dynamic PVCs are for app-owned state. Data that predates the cluster, is
+shared across namespaces or repos, and has its own backup story (the
+media tree) uses a static hostPath-backed PV pair instead: a
+cluster-scoped PV pointing at the host directory plus a PVC pre-bound to
+it. Pods reference only the PVC, so pod specs stay
+baseline/restricted-compliant — PSA admission inspects only the pod
+spec's volume types, never the PV backing.
+
+Static PV pair checklist:
+
+- `storageClassName: ""` on both PV and PVC.
+- `spec.volumeName` pin on the PVC and `spec.claimRef` on the PV
+  (pre-binding).
+- `hostPath.type: Directory` on the PV (fails loudly if the directory is
+  missing — never `DirectoryOrCreate`, which silently recreates empty).
+- `persistentVolumeReclaimPolicy: Retain` on the PV.
+- `kustomize.toolkit.fluxcd.io/prune: "disabled"` annotation on both
+  (with `prune: true` on every KS this is load-bearing).
+
+## Migrating an app from hostPath to PVC
+
+Per-app recipe. Raw-manifest apps only — `flux suspend ks` protects the
+scale-down for these; if an app ever becomes a HelmRelease, this recipe
+needs rework before use.
+
+1. Add `pvc.yaml` (+ prune annotation) and reference it from the
+   deployment.
+2. `flux suspend ks <app>` → `kubectl -n <ns> scale deploy <app>
+   --replicas=0` → one-off migration Job (`ttlSecondsAfterFinished:
+   3600`, deliberately outside the KS inventory so Flux never touches
+   it) mounts the old hostPath and the new PVC, `cp -a`, chowns to the
+   target uid. Databases are cold-copied only while scaled to zero.
+3. One commit flips hostPath→PVC and the namespace PSA label together
+   (the new pods are admitted under the new label).
+4. `flux resume ks <app>` + `flux reconcile ks <app> --with-source`;
+   verify pod 1/1, app functional, KS Ready.
+5. Hard gate: run one manual backup job
+   (`kubectl -n backup create job --from=cronjob/backup manual-<app>`)
+   and compare `restic stats latest --mode raw-data` before/after — an
+   unexplained jump means an un-excluded path crept in.
+6. Delete the old `/data/crypt/<app>` tree only after 3 consecutive
+   green backup runs; until then the `cp -a` original is the rollback.
