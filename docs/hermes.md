@@ -23,61 +23,76 @@ are all 10000-owned and survive the de-root as-is.
 
 - `strategy: Recreate` + `replicas: 1` — hostPath volume at
   `/data/crypt/hermes` (mounted at `/opt/data`).
-- `runAsUser`/`runAsGroup` must stay 10000: the image's bootstrap script
-  hard-rejects any non-root uid other than the baked `hermes` uid
-  (10000). The data tree is owned 10000:10000.
-- The container carries the full hardening (`allowPrivilegeEscalation:
-  false`, `capabilities: drop: [ALL]`); nothing it runs needs caps.
+- The runtime container's `runAsUser`/`runAsGroup` must stay 10000: the
+  image's bootstrap script hard-rejects any non-root uid other than the
+  baked `hermes` uid (10000). The data tree is owned 10000:10000.
+- The runtime container carries the full hardening
+  (`allowPrivilegeEscalation: false`, `capabilities: drop: [ALL]`);
+  nothing it runs needs caps. Root exists only in the bootstrap
+  initContainer, which exits before the gateway starts.
 
 ## De-root record (2026-11-29)
 
 The stock image is s6-overlay based, `USER root`, with no rootless
-variant. The image itself ships a supported non-s6 path:
-`entrypoint-dispatch.sh` detects runtimes where the image entrypoint is
-not PID 1 (Fly Machines, `docker run --init`, some k8s setups) and
-skips `/init` entirely — it runs `docker/stage2-hook.sh` (bootstrap)
-then `docker/main-wrapper.sh` (execs the CMD). Both scripts are written
-for this: `stage2`'s chowns degrade to "rootless container?" warnings
-and only run when ownership is actually wrong, and every
-`s6-setuidgid` drop (main-wrapper, service run scripts) is skipped when
-the process is already non-root.
+variant. But the image already splits its life into a root bootstrap
+and an unprivileged runtime — that is what s6-overlay is doing inside
+the container: `/init` (root) runs the bootstrap
+(`docker/stage2-hook.sh`: data-volume ownership, config seeding, skills
+sync, dependency refresh), then every service and the CMD run as the
+baked `hermes` user via `s6-setuidgid`, and `docker/main-wrapper.sh`
+explicitly execs the CMD without any drop when it is already non-root.
 
-Decision: run as uid 10000 and bypass s6 deterministically via a
-command override —
-`sh -c 'stage2-hook.sh && exec main-wrapper.sh gateway run'` — over the
-image's own dispatcher detection (rejected: in k8s the entrypoint is
-always PID 1, so the dispatcher would always pick the s6 path;
-shareProcessNamespace to fake non-PID-1 was considered and rejected:
-cross-container process visibility for nothing), over keeping root
-(rejected: s6's supervision tree needs root capabilities), and over a
-CI-built wrapper image (rejected: the whole keycloak-style build chain
-for a change the stock image already supports).
+Decision: keep exactly that two-phase model, sequenced by k8s instead
+of s6. An initContainer (root, `allowPrivilegeEscalation: false`, same
+image, exits after bootstrap) runs `stage2-hook.sh` with s6's own tool
+dirs on PATH — the same `export PATH=/command:/package/admin/s6/command`
+the image's non-PID-1 fallback uses, so the real s6 tooling works. The
+main container (uid/gid 10000, caps dropped, probes on 8642) runs
+`main-wrapper.sh gateway run` as its whole command. Rejected
+alternatives: running stage2 as non-root uid 10000 in one container
+(six `s6-setuidgid` calls in stage2 are unguarded — real s6-setuidgid
+cannot even do the identity drop to 10000 without CAP_SETGID, so the
+config-backend detection, config migration, dependency refresh and
+default-plugins preflight silently skip; a PATH shim to fake it was
+tried and discarded as hacky), adding CAP_SETGID to the runtime
+container (hands the agent runtime — which executes agent-dispatched
+commands — a real capability; worse than a brief root bootstrap), a
+CI-built wrapper image (the whole keycloak-style build chain for a
+change the stock image already supports), and accepting root.
+
+The initContainer buys back what the one-container design lost: all
+bootstrap steps run with the real tooling as upstream wrote them, and
+on a fresh or restored volume stage2-as-root repairs the tree's
+ownership to 10000:10000 by itself (a non-root stage2 could only warn).
 
 Bootstrap facts the design rests on: the baked `hermes` user is
 uid/gid 10000 with home `/opt/data`; the data tree (hostPath
-`/data/crypt/hermes`) was already owned 10000:10000, so no operator
-chown was needed and `stage2`'s ownership repair blocks are quiet
-no-ops on warm boots; config seeding and the `API_SERVER_KEY`
-generation only fire when the target files are missing; skills sync
-runs fine as uid 10000. `HERMES_DASHBOARD=1` was dropped with the
-dashboard (below).
+`/data/crypt/hermes`) was already owned 10000:10000, so warm boots are
+quiet no-ops in stage2's ownership repair blocks; config seeding and
+the `API_SERVER_KEY` generation only fire when the target files are
+missing; `HERMES_DASHBOARD=1` was dropped with the dashboard (below).
 
 What s6 was doing here and where it went:
 
+- Bootstrap sequencing: the initContainer runs stage2 to completion;
+  k8s guarantees the runtime container starts only after it exits.
 - PID 1 / supervision / reaping: the exec'd `hermes gateway run`
-  python process is PID 1 now. Python reaps children it spawns itself;
-  detached grandchildren can in principle zombify. Fallback fix if
-  ever observed: `shareProcessNamespace: true` (pause reaps).
-- Dashboard service (port 9119): the fallback path never starts it,
-  and the s6 run script refuses non-loopback binds without an auth
-  provider anyway. Removed: ingress `hermes.khazadum.net` deleted,
-  service reduced to the `api` 8642 port, `allow-traefik-ingress`
-  NetworkPolicy deleted (its only port was 9119). The readiness/
-  liveness probes moved to tcpSocket on 8642.
+  python process is PID 1 of the runtime container. Python reaps
+  children it spawns itself; detached grandchildren can in principle
+  zombify. Fallback fix if ever observed:
+  `shareProcessNamespace: true` (pause reaps).
+- Dashboard service (port 9119): removed by decision — the s6 run
+  script refuses non-loopback binds without an auth provider anyway.
+  Ingress `hermes.khazadum.net` deleted, service reduced to the `api`
+  8642 port, `allow-traefik-ingress` NetworkPolicy deleted (its only
+  port was 9119). The readiness/liveness probes moved to tcpSocket on
+  8642.
 - Per-profile gateway supervision (nested s6-svscan): unused here —
   the gateway runs as the container's main process; k8s restarts it.
 
-Fragility: the command override depends on upstream keeping
-`stage2-hook.sh` and `main-wrapper.sh` at those paths with that
-contract. A Renovate digest bump that breaks it flips the KS not-Ready
-(Matrix alert within minutes); fix is a git revert.
+Fragility: the pod depends on upstream keeping `stage2-hook.sh` and
+`main-wrapper.sh` at those paths with that contract. A Renovate digest
+bump that breaks it flips the KS not-Ready (Matrix alert within
+minutes); fix is a git revert. An upstream issue asking for the
+unguarded `s6-setuidgid` calls to use the guarded `as_hermes()` helper
+(rootless-uid-10000 boots) is worth filing regardless.

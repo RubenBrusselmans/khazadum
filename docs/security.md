@@ -56,10 +56,9 @@ securityContext: `allowPrivilegeEscalation: false`,
 *and* its data dirs are that uid's: postgres in keycloak (999),
 mariadb/redis (999), woodpecker (1000), awx-ee (1000), renovate
 (12021), matrix-receiver (65532), the de-rooted app containers openwebui, homepage, wiki-js and keycloak
-(1000; host dirs chowned to 1000 where they exist), hermes (10000 —
-the image's baked hermes user; the s6-overlay root entrypoint is
-bypassed via the stock non-s6 fallback, record in
-[hermes.md](hermes.md)), nextcloud's fpm,
+(1000; host dirs chowned to 1000 where they exist), hermes (10000 — the image's baked hermes user; the root bootstrap runs
+in a separate initContainer and exits, the runtime container is fully
+hardened, record in [hermes.md](hermes.md)), nextcloud's fpm,
 nginx and cron containers (33 — the debian fpm image's www-data; the
 media and html trees stayed on uid 33 throughout, db-dump runs as
 999), the wiki-js postgres sidecar (70 — the alpine
