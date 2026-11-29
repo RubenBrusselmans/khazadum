@@ -20,6 +20,13 @@ data:
 
     http {
       include /etc/nginx/mime.types;
+      # stock mime.types maps js but not mjs: nextcloud ships its ES
+      # modules as dist/*.mjs, and browsers refuse module scripts served
+      # as application/octet-stream (blank /settings/apps page). types
+      # blocks merge with the included table, they don't replace it
+      types {
+        application/javascript mjs;
+      }
       default_type application/octet-stream;
 
       access_log /dev/stdout;
