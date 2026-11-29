@@ -90,6 +90,14 @@ What s6 was doing here and where it went:
 - Per-profile gateway supervision (nested s6-svscan): unused here —
   the gateway runs as the container's main process; k8s restarts it.
 
+Rollout + verification (2026-11-29, single Recreate swap): bootstrap
+initContainer logs show the dependency refresh and default-plugins
+preflight running clean (`dependency environment: current`, no
+s6-setuidgid errors), runtime container `id` = 10000 with the gateway
+as PID 1, no root-owned processes, service 8642-only, and a confirmed
+Matrix round-trip from Element. Zombie accumulation is checked after a
+day of uptime; the fallback fix is `shareProcessNamespace: true`.
+
 Fragility: the pod depends on upstream keeping `stage2-hook.sh` and
 `main-wrapper.sh` at those paths with that contract. A Renovate digest
 bump that breaks it flips the KS not-Ready (Matrix alert within
