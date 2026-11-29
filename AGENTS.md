@@ -27,6 +27,7 @@ human readers, `docs/` holds the documentation.
 - [nextcloud.md](docs/nextcloud.md) — Nextcloud stack: php-overrides, DB dumps, maintenance-mode gotchas, de-root record
 - [keycloak.md](docs/keycloak.md) — Keycloak: CI-built themed image, update chain
 - [jellyfin.md](docs/jellyfin.md) — Jellyfin: why `privileged: true` can't be dropped, GPU device access
+- [hermes.md](docs/hermes.md) — Hermes: de-rooted gateway, non-s6 fallback entrypoint
 - [cert-manager.md](docs/cert-manager.md) — internal PKI: k3s-only root CA, Traefik wildcard cert, OPNsense trust import
 - [security.md](docs/security.md) — security decisions: threat model, privileged GPU pods accepted, NetworkPolicy coverage
 - [roadmap.md](docs/roadmap.md) — improvement backlog from the 2026-11-20 audit: what's next for the cluster

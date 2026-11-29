@@ -5,14 +5,7 @@ how much cluster improvement they buy per hour of work. Items are removed
 once they are done, so everything here is still open. New findings get
 added at the bottom; the numbering only changes when an item is removed.
 
-## 1. Hermes de-root: research
-
-The hermes-agent image is s6-overlay based with no published rootless
-variant. Options: request one upstream, build a wrapper image, or
-accept root. Low priority — single internal-facing workload, digests
-pinned, network default-deny.
-
-## 2. Migrate app data from hostPath to PVCs
+## 1. Migrate app data from hostPath to PVCs
 
 The storage-model change that lifts the hostPath blocker: PSA baseline
 forbids hostPath volumes, so the eleven `enforce: privileged`

@@ -56,7 +56,10 @@ securityContext: `allowPrivilegeEscalation: false`,
 *and* its data dirs are that uid's: postgres in keycloak (999),
 mariadb/redis (999), woodpecker (1000), awx-ee (1000), renovate
 (12021), matrix-receiver (65532), the de-rooted app containers openwebui, homepage, wiki-js and keycloak
-(1000; host dirs chowned to 1000 where they exist), nextcloud's fpm,
+(1000; host dirs chowned to 1000 where they exist), hermes (10000 —
+the image's baked hermes user; the s6-overlay root entrypoint is
+bypassed via the stock non-s6 fallback, record in
+[hermes.md](hermes.md)), nextcloud's fpm,
 nginx and cron containers (33 — the debian fpm image's www-data; the
 media and html trees stayed on uid 33 throughout, db-dump runs as
 999), the wiki-js postgres sidecar (70 — the alpine
@@ -69,13 +72,6 @@ via `DISABLE_SSH=true`). openwebui additionally needs
 `WEBUI_SECRET_KEY`
 set (SOPS secret) — its start.sh otherwise writes a secret file into
 the root-owned image workdir and dies as uid 1000.
-
-Several images run as root *and* exercise root capabilities in their
-entrypoint, so they carry no container securityContext at all — dropped
-capabilities break them at runtime:
-
-- hermes: s6-overlay image like forgejo; its fix-attrs service needs
-  root capabilities and s6 tears the service tree down without them.
 
 backup's restic container is the one deliberate root exception: it
 scans /data/crypt wholesale and must read every file — root-owned 0600
@@ -90,8 +86,8 @@ in-cluster alerting and restore workflow. The seed-config and rclone
 containers keep their full hardening.
 
 Nextcloud was de-rooted 2026-11-28 — record in
-[nextcloud.md](nextcloud.md). Hermes and backup's restic remain roadmap
-items.
+[nextcloud.md](nextcloud.md), hermes 2026-11-29 — record in
+[hermes.md](hermes.md). Backup's restic remains a roadmap item.
 
 Namespace PSA labels mirror this: `enforce: restricted` on ansible,
 cert-manager and renovate; explicit `enforce: privileged` on the
