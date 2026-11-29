@@ -12,7 +12,9 @@ human readers, `docs/` holds the documentation.
   is the YAML parse-check.
 - One external app repo (`gundabad`) is pulled in through
   `clusters/khazadum/apps/gundabad.yaml`. Its manifests and secrets live
-  there, not here.
+  there, not here. This repo is mirrored publicly: refer to gundabad
+  only as gundabad — never name or describe what it runs, in docs,
+  manifests or commit messages.
 
 ## Documentation
 
