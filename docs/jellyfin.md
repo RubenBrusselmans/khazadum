@@ -4,6 +4,15 @@ Media server (linuxserver image, `latest@sha256:` pinned and updated by
 Renovate, see [renovate.md](renovate.md)). Transcoding uses the host GPU via a
 `/dev/dri` hostPath mount.
 
+## Benchmark record (2026-11-29)
+
+Single 1080p HEVC → AV1 transcode, browser client, 4 Mbps cap to force
+the transcode: VAAPI 504 fps (21x realtime) at 245m CPU; software
+`libsvtav1` 234 fps (9.76x realtime) at 6710m CPU. Zero dropped frames
+either way. Software is viable for one stream but collides with host
+workloads (gaming KVM runs concurrently) — hence the GPU stays. Two
+concurrent software AV1 transcodes would saturate the 5600G.
+
 ## `privileged: true` is required: removing it breaks GPU device access
 
 The devices cgroup is the kernel's per-container list of device files a

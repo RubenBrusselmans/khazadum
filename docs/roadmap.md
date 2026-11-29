@@ -5,10 +5,11 @@ how much cluster improvement they buy per hour of work. Items are removed
 once they are done, so everything here is still open. New findings get
 added at the bottom; the numbering only changes when an item is removed.
 
-The one remaining item has been expanded into a full implementation plan
-(2026-11-29 session, decisions made together with the operator) and
-survived an external review the same day; the review's corrections are
-incorporated below. Status: ready to implement. Work the steps in order.
+The one remaining item is being implemented as steps (2026-11-29 session,
+decisions made together with the operator). Completed steps are removed,
+with their outcomes folded into the Decisions section: on 2026-11-29 the
+backup carve-out, the PVC conventions and the GPU benchmark were finished
+and removed — they were steps 1–3, so the remaining steps are renumbered.
 
 ## 1. Pod security standards: enforce baseline/restricted fleet-wide
 
@@ -16,8 +17,10 @@ Goal: label every namespace with the strongest applicable PSS level.
 Today 12 namespaces run `enforce: privileged` (backup, git, hermes,
 homepage, jellyfin, keycloak, nextcloud, observability, openwebui,
 wiki-js, woodpecker, plus gundabad), 3 run `restricted`
-(ansible, cert-manager, renovate). Two blockers: app data on hostPath
-volumes (baseline forbids them) and the two privileged GPU pods.
+(ansible, cert-manager, renovate). Two blockers were identified: app
+data on hostPath volumes (baseline forbids them) and the two privileged
+GPU pods — the GPU pods are accepted permanently after the benchmark
+(decision 1), so hostPath storage is the remaining blocker.
 
 The gundabad namespace is exempt by decision: it is managed in the
 gundabad repo and stays `enforce: privileged` — "every namespace" does
@@ -29,13 +32,17 @@ is ever recreated).
 
 ### Decisions (made with the operator, 2026-11-29)
 
-1. GPU: benchmark software vs VAAPI transcoding first; expected outcome
-   is dropping GPU transcoding and the device-metrics-exporter entirely.
-   Fallback if the GPU earns its keep: rocm/k8s-device-plugin for
-   jellyfin (requests `amd.com/gpu`, the kubelet adds the device nodes
-   to the cgroup allowlist, no `privileged` needed) and the exporter in
-   its own tiny privileged namespace. This changes the rejection trade
-   in [security.md](security.md), it does not settle it — see step 3.
+1. GPU: benchmarked 2026-11-29 — kept. Single 1080p HEVC → AV1
+   transcode (4 Mbps cap to force the transcode): VAAPI 21x realtime at
+   245m CPU; software `libsvtav1` 9.76x realtime at 6.7 CPU cores; zero
+   dropped frames either way. Software would be fine for one stream but
+   parks ~6.7 of 12 threads, and gaming runs on the host (KVM)
+   concurrently — VAAPI does the job off the CPU entirely. jellyfin
+   stays `privileged: true` (devices-cgroup wall,
+   [jellyfin.md](jellyfin.md)), device-metrics-exporter stays, hardware
+   acceleration stays enabled (VAAPI, `/dev/dri/renderD128`); software
+   remains the automatic fallback. The device-plugin route is not
+   taken; security.md's rejection trade stands unchanged.
 2. Media tree (1.4T, shared by jellyfin, nextcloud and gundabad):
    static hostPath-backed PV pair consumed via PVCs. PSA
    admission only inspects the pod spec's volume types, never the PV
@@ -67,12 +74,12 @@ is ever recreated).
    prometheus TSDB PVC gets one churn-control exclude; grafana,
    alertmanager and loki are covered (grafana's DB is the only
    non-regenerable observability content). Accepted cost: re-verify
-   the exclude list after every k3s upgrade (recheck line,
-   [reboot-cluster.md](reboot-cluster.md)). The root itself needs no
-   change: k3s derives the local-path root as `<data-dir>/storage`
-   from `--data-dir` (verified in the k3s source,
-   pkg/cli/server/server.go), so the hand-edited CM is
-   content-identical to what k3s renders — no flag, no restart.
+   the exclude list after every k3s upgrade — the comment beside the
+   list in `infrastructure/backup/cronjob.yaml` marks the duty where
+   the list lives. The root itself needs no change: k3s derives the
+   local-path root as `<data-dir>/storage` from `--data-dir` (verified
+   in the k3s source, pkg/cli/server/server.go), so the hand-edited CM
+   is content-identical to what k3s renders — no flag, no restart.
 
 ### Verified groundwork (cluster facts, 2026-11-29)
 
@@ -91,8 +98,8 @@ is ever recreated).
   static PV gets `kustomize.toolkit.fluxcd.io/prune: "disabled"` (with
   `prune: true` on every app KS this is load-bearing, not decorative).
 - restic mounts host `/data/crypt` at `/data`, so all exclude paths
-  are container-internal; the blanket `/data/k3s/` exclude is replaced
-  per decision 5.
+  are container-internal; the blanket `/data/k3s/` exclude was replaced
+  per decision 5 (live and verified since 2026-11-29).
 - Capacity, verified on tower via ssh: `/data/crypt` 2.9T total, 950G
   free; media tree 1.4T → copying media is impossible; only a
   same-dataset `mv` would work (not needed with decision 2).
@@ -108,86 +115,7 @@ is ever recreated).
   kube-system stays unlabeled — svclb-traefik uses hostPorts 80/443
   (not hostNetwork), which baseline also forbids.
 
-### Step 1: backup carve-out (backup PR; no host change)
-
-The root stays at `/data/crypt/k3s/storage` and needs no host change.
-An earlier revision of this plan proposed a
-`--default-local-storage-path` flag to "defuse" the hand-edited
-`local-path-config` CM; that is moot: k3s derives the local-path root
-as `<data-dir>/storage` (verified in the k3s source,
-pkg/cli/server/server.go, and in the addon template
-manifests/local-storage.yaml via `%{DEFAULT_LOCAL_STORAGE_PATH}%`), so
-with `--data-dir=/data/crypt/k3s` k3s itself renders exactly the
-current path. The hand edit is content-identical to k3s's own desired
-state; an addon re-render writes the same value. The CM is left as-is;
-cheap insurance only: the recheck line in
-[reboot-cluster.md](reboot-cluster.md).
-
-The actual work of this step is the backup side: replace the blanket
-restic exclude `/data/k3s/` with the three state children plus a
-prometheus TSDB churn exclude, so PVC data — today the four
-observability chart PVs, after step 5 every app — is covered.
-
-- Change (backup): in `infrastructure/backup/cronjob.yaml`, replace
-  `--exclude=/data/k3s/` with `--exclude=/data/k3s/agent`,
-  `--exclude=/data/k3s/data`, `--exclude=/data/k3s/server` and
-  `--exclude='/data/k3s/storage/pvc-*prometheus-db*'` (TSDB churn
-  control). Verify with a manual backup job — `restic ls latest` shows
-  the storage PVC dirs except prometheus.
-- Recheck line in [reboot-cluster.md](reboot-cluster.md): after every
-  k3s upgrade, confirm the CM still points at
-  `/data/crypt/k3s/storage` (insurance against a k3s version changing
-  the derivation), and that all non-storage children of the data-dir
-  are still restic-excluded — an upgrade can add data-dir children the
-  exclude list does not know (silent backup bloat).
-- The four existing observability PVs are untouched: PVs embed absolute
-  `spec.local.path` and keep serving from the current root — zero
-  migrations. Once the exclude flip lands they are restic-covered
-  except the prometheus TSDB (churn glob); grafana's DB — the only
-  non-regenerable observability content — gains backup coverage.
-
-### Step 2: PVC conventions in git (small PR)
-
-- [deploying-apps.md](deploying-apps.md) and AGENTS.md: per-app
-  `pvc.yaml`, `storageClassName: local-path`, generous sizes (no
-  expansion exists), prune-disabled annotation on every PVC.
-- Carve out the static-PV exception explicitly (step 4): static PVs
-  use `storageClassName: ""` on PV and PVC, a `volumeName` pin on the
-  PVC, `type: Directory` (fail if absent), and explicit
-  `reclaimPolicy: Retain`.
-- Document the migration recipe (step 5 mechanics) so every app PR is
-  mechanical.
-- Write down the invariant: no migrated app is a HelmRelease —
-  `flux suspend ks` protects the scale-down only for raw-manifest
-  apps; if an app ever becomes a HelmRelease, the recipe needs rework.
-
-### Step 3: GPU benchmark (operator-run, gates jellyfin + observability)
-
-- Play the heaviest representative item twice: VAAPI on (current), then
-  with hardware acceleration disabled in the jellyfin transcode
-  settings. Record `kubectl top pod -n jellyfin`, transcode fps
-  (jellyfin dashboard), and quality. 5600G expectation: 1–2 concurrent
-  1080p software transcodes are fine; 4K HEVC tone-mapping is the
-  stress case.
-- If CPU suffices (expected): delete device-metrics-exporter
-  (deployment, service, ServiceMonitor block in the
-  kube-prometheus-stack values), drop `/dev/dri` + `privileged` from
-  jellyfin, disable hardware acceleration in the jellyfin settings,
-  remove the grafana dashboards/panels referencing device metrics,
-  update [jellyfin.md](jellyfin.md) and [security.md](security.md).
-  The GPU idles.
-- If the GPU earns its keep: the plugin route changes the
-  [security.md](security.md) trade, it does not settle it — the cost
-  leg worsens: a permanent plugin DaemonSet plus a second privileged
-  namespace for the exporter, and the sole-consumer constraint is real
-  (RDNA3 is unpartitionable, jellyfin would be the only `amd.com/gpu`
-  requester). The prepared groundwork there (exclusive allocation,
-  stale chart image, `/sys` readOnly gotcha, Recreate-required,
-  one-commit rollback) applies; verify those claims when implementing.
-  If taken, security.md's rejection paragraph and its "do not strip it
-  piecemeal" line must be rewritten in step 7.
-
-### Step 4: static PV pair for the media tree (small PR)
+### Step 1: static PV pair for the media tree (small PR)
 
 - New `infrastructure/storage/` (added to
   `clusters/khazadum/infrastructure/kustomization.yaml`): `media` →
@@ -199,31 +127,12 @@ observability chart PVs, after step 5 every app — is covered.
 - Media path, restic exclude `/data/media` and gundabad stay untouched.
 - Can land any time before the nextcloud and jellyfin migrations.
 
-### Step 5: per-app storage migration (one PR each, easy → hard)
+### Step 2: per-app storage migration (one PR each, easy → hard)
 
-Mechanics, identical for every app:
-
-1. Add `pvc.yaml` (+ prune annotation).
-2. `flux suspend ks <app>` → `kubectl scale deploy --replicas=0` →
-   one-off migration **Job** (`ttlSecondsAfterFinished: 3600`,
-   deliberately outside the KS inventory so Flux never touches it;
-   namespace still `privileged` at this point) mounts the old hostPath
-   and the new PVC, `cp -a`, chowns to the target uid. Databases are
-   cold-copied only while scaled to zero.
-3. Single commit: hostPath→PVC **and** PSA label flip together (the
-   new pods are admitted under the new label).
-4. `flux resume` + `flux reconcile ks <app> --with-source`; verify pod
-   1/1, app functional, KS Ready.
-5. Hard gate: run one manual backup job
-   (`kubectl -n backup create job --from=cronjob/backup manual-<app>`)
-   and compare `restic stats latest --mode raw-data` before/after —
-   any unexplained size jump means something un-excluded crept in.
-   This is the control that catches exclude mistakes; it is a gate,
-   not a suggestion.
-6. Cleanup: delete the old `/data/crypt/<app>` tree only after 3
-   consecutive green backup runs (the `cp -a` original is the
-   rollback until then). ~140G of duplicates otherwise accumulate on a
-   pool with 950G free.
+Mechanics per app are documented in
+[deploying-apps.md](deploying-apps.md) ("Migrating an app from hostPath
+to PVC"); the invariant — no migrated app may be a HelmRelease — is
+recorded there too. Per-app specifics:
 
 | # | app | PVCs (size) | uid fix | label | notes |
 |---|-----|-------------|---------|-------|-------|
@@ -235,7 +144,7 @@ Mechanics, identical for every app:
 | 6 | hermes | data 5Gi | — (10000) | baseline | root bootstrap init stays ([hermes.md](hermes.md)) |
 | 7 | woodpecker | server 10Gi, agent 1Gi | — (1000) | baseline | CI pods are PVC-workspaced, no hostPath; run one pipeline (kaniko) after the flip |
 | 8 | nextcloud | mariadb 20Gi, redis 2Gi, dumps 10Gi, html 50Gi, media → static PV | chown 999 / 999 / — / 33:33 (dumps: none — db-dump already runs as 999) | restricted | 5 mounts incl. the ro nginx share of the html PVC; mariadb exclude below (dumps stay the DB backup); most complex, last of the dynamic ones |
-| 9 | jellyfin | config 10Gi, media → static PV | PUID 1001 tree untouched | baseline | gated on step 3; s6 caps at baseline |
+| 9 | jellyfin | config 10Gi, media → static PV | PUID 1001 tree untouched | baseline | GPU kept; s6 caps at baseline |
 
 Restic exclude remap (spread over the PRs; restic glob semantics: `*`
 does not cross `/`):
@@ -243,7 +152,7 @@ does not cross `/`):
 - `/data/k3s/agent`, `/data/k3s/data`, `/data/k3s/server` stay
   excluded forever (decision 5: state children); app PVC data under
   `storage/` is simply covered. After every k3s upgrade, re-check that
-  new data-dir children are excluded too (recheck line).
+  new data-dir children are excluded too (note in cronjob.yaml).
 - `/data/nextcloud/mariadb` →
   `/data/k3s/storage/pvc-*_nextcloud_mariadb-data`
 - `/data/jellyfin/cache` and `/data/jellyfin/.cache` →
@@ -254,7 +163,7 @@ does not cross `/`):
 - `/data/backups`, `/data/media`, `/data/gaming`, `/data/unifictl/...`
   unchanged (host-side, not k8s)
 
-### Step 6: observability + node-agent exit
+### Step 3: observability + node-agent exit
 
 - kube-prometheus-stack values: `prometheus-node-exporter.enabled:
   false`; delete the alloy HelmRelease (keep the grafana
@@ -279,21 +188,15 @@ does not cross `/`):
   then `enforce: restricted`; settle for baseline only if the charts
   resist.
 
-### Step 7: final labels + docs
+### Step 4: final labels + docs
 
 - `warn: restricted` on all baseline namespaces (continuous violation
   visibility).
 - flux-system: stays `warn: restricted` only (controllers are non-root
   with emptyDir only; gotk files are do-not-edit). kube-system: stays
   unlabeled (svclb hostPorts).
-- Docs: security.md (PSA matrix rewrite, static-PV exception, GPU
-  outcome — including the device-plugin rejection rewrite if the
-  keep-GPU branch was taken), this file (remove the item),
-  deploying-apps.md + AGENTS.md (PVC replaces hostPath as the
-  convention), [backup.md](backup.md) (exclude story),
-  [jellyfin.md](jellyfin.md) (GPU outcome),
-  [reboot-cluster.md](reboot-cluster.md) (post-upgrade recheck from
-  step 1).
+- Docs: security.md (PSA matrix rewrite, static-PV exception), this
+  file (remove the item), [backup.md](backup.md) (exclude story).
 
 ### End state
 
@@ -312,7 +215,8 @@ does not cross `/`):
   label and volumes in the same commit.
 - Silent storage-root revert after a k3s upgrade = unexcluded,
   unsnapshotted data → theoretical only (the root is data-dir-derived,
-  source-verified); recheck line (step 1) is the insurance.
+  source-verified); the exclude-list note in the cronjob covers list
+  drift.
 - forgejo restart blips Flux's git source; running apps unaffected.
 - `kubectl delete pvc` destroys data (Delete reclaim) → prune
   annotations + a docs warning; never delete PVCs by hand.
@@ -321,6 +225,5 @@ does not cross `/`):
   manual backup job + restic size-delta gate for migrated apps,
   `flux get ks` all green.
 
-Suggested split: steps 1–3 in the first session (backup PR, git
-conventions, benchmark), then roughly one app per session, steps 6–7 as
-the closing session.
+Suggested split: step 1 as a standalone small PR, then roughly one app
+per session (step 2), steps 3–4 as the closing session.
