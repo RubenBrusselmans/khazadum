@@ -68,15 +68,21 @@ is ever recreated).
    alertmanager and loki are covered (grafana's DB is the only
    non-regenerable observability content). Accepted cost: re-verify
    the exclude list after every k3s upgrade (recheck line,
-   [reboot-cluster.md](reboot-cluster.md)). Step 1 additionally makes
-   the root k3s-owned via the flag, defusing the CM objectset bomb.
+   [reboot-cluster.md](reboot-cluster.md)). The root itself needs no
+   change: k3s derives the local-path root as `<data-dir>/storage`
+   from `--data-dir` (verified in the k3s source,
+   pkg/cli/server/server.go), so the hand-edited CM is
+   content-identical to what k3s renders — no flag, no restart.
 
 ### Verified groundwork (cluster facts, 2026-11-29)
 
 - The k3s local-path provisioner roots at `/data/crypt/k3s/storage`,
   inside the k3s data-dir (`--data-dir=/data/crypt/k3s`; layout
   agent/data/server/storage). Decision 5 keeps it there and covers it
-  in backups instead of relocating it; step 1 makes it k3s-owned.
+  in backups instead of relocating it. No host change needed: k3s
+  derives the root as `<data-dir>/storage` (source-verified), so the
+  hand-edited `local-path-config` CM (last writer `deploy@tower`, but
+  content-identical to k3s's render) is correct as-is.
 - PSA admission validates only the pod spec; PVC→PV backing is not
   followed (documented behavior). A hostPath-backed static PV is
   invisible to PSA behind its PVC.
@@ -102,60 +108,38 @@ is ever recreated).
   kube-system stays unlabeled — svclb-traefik uses hostPorts 80/443
   (not hostNetwork), which baseline also forbids.
 
-### Step 1: flag-owned storage root + backup carve-out (operator host task + backup PR)
+### Step 1: backup carve-out (backup PR; no host change)
 
-The root stays at `/data/crypt/k3s/storage` (decision 5). Two changes
-make PVC data safe here: the backup swap below covers `storage/`, and
-the flag makes the root k3s-owned instead of a hand edit defying an
-objectset.
+The root stays at `/data/crypt/k3s/storage` and needs no host change.
+An earlier revision of this plan proposed a
+`--default-local-storage-path` flag to "defuse" the hand-edited
+`local-path-config` CM; that is moot: k3s derives the local-path root
+as `<data-dir>/storage` (verified in the k3s source,
+pkg/cli/server/server.go, and in the addon template
+manifests/local-storage.yaml via `%{DEFAULT_LOCAL_STORAGE_PATH}%`), so
+with `--data-dir=/data/crypt/k3s` k3s itself renders exactly the
+current path. The hand edit is content-identical to k3s's own desired
+state; an addon re-render writes the same value. The CM is left as-is;
+cheap insurance only: the recheck line in
+[reboot-cluster.md](reboot-cluster.md).
 
-The current root is set in the hand-edited `local-path-config`
-ConfigMap (kube-system). That CM is not ownerless: it carries
-`objectset.rio.cattle.io` annotations with owner
-`k3s.cattle.io/v1, Kind=Addon, name=local-storage` and the objectset
-hash `183f35c65ffbc3064603f43f1580d8c68a2dabd4`, shared with the
-provisioner Deployment; the last writer was `deploy@tower` (the hand
-edit). What k3s would re-assert on restart is unknowable from the
-cluster side (the stored applied blob is truncated mid-value, and the
-bundled manifest under `server/manifests/` is not readable as the
-operator's normal ssh user). Treat it as a time bomb: the flag makes
-the desired path the k3s-owned truth instead of an edit living in
-defiance of an objectset.
+The actual work of this step is the backup side: replace the blanket
+restic exclude `/data/k3s/` with the three state children plus a
+prometheus TSDB churn exclude, so PVC data — today the four
+observability chart PVs, after step 5 every app — is covered.
 
-- Change (host): add
-  `--default-local-storage-path=/data/crypt/k3s/storage` beside
-  `--data-dir` in the NixOS k3s config → rebuild → `systemctl cat
-  k3s` must show the flag in the generated unit → restart k3s (brief
-  apiserver blip; workloads keep running; the ExecStartPre mountpoint
-  guard on `/data/crypt` already exists).
 - Change (backup): in `infrastructure/backup/cronjob.yaml`, replace
   `--exclude=/data/k3s/` with `--exclude=/data/k3s/agent`,
   `--exclude=/data/k3s/data`, `--exclude=/data/k3s/server` and
-  `--exclude=/data/k3s/storage/pvc-*prometheus-db*` (TSDB churn
-  control). Independent of the host task; verify with a manual backup
-  job — `restic ls latest` shows the storage PVC dirs except
-  prometheus.
-- Proof gates, mandatory and in order:
-  1. CM readback: `config.json` shows `/data/crypt/k3s/storage` and
-     managedFields manager is the k3s deploy controller, no longer
-     `deploy@tower`.
-  2. End-to-end provisioning: scratch namespace + throwaway PVC + a
-     consumer pod (local-path is `WaitForFirstConsumer` and will not
-     bind without one) → the resulting PV's `spec.local.path` starts
-     with `/data/crypt/k3s/storage` → delete all three. Config state
-     alone proves nothing.
-  3. Recheck line in [reboot-cluster.md](reboot-cluster.md): after
-     every k3s upgrade, re-confirm the CM path, the flag, and that all
-     non-storage children of the data-dir are still restic-excluded.
-     Embedded addon re-rendering can revert the CM; the failure is
-     silent — new PVCs land at `/var/lib/rancher/k3s/storage`
-     (unencrypted, unsnapshotted, outside restic's `/data` source, on
-     the 93%-full nvme) and would be discovered by absence, months
-     later. A k3s upgrade can also add data-dir children the exclude
-     list does not know (silent backup bloat).
-- Fallback if the flag does not regenerate the CM: keep the existing
-  hand edit (the mechanism already used once); the recheck line then
-  covers it.
+  `--exclude='/data/k3s/storage/pvc-*prometheus-db*'` (TSDB churn
+  control). Verify with a manual backup job — `restic ls latest` shows
+  the storage PVC dirs except prometheus.
+- Recheck line in [reboot-cluster.md](reboot-cluster.md): after every
+  k3s upgrade, confirm the CM still points at
+  `/data/crypt/k3s/storage` (insurance against a k3s version changing
+  the derivation), and that all non-storage children of the data-dir
+  are still restic-excluded — an upgrade can add data-dir children the
+  exclude list does not know (silent backup bloat).
 - The four existing observability PVs are untouched: PVs embed absolute
   `spec.local.path` and keep serving from the current root — zero
   migrations. Once the exclude flip lands they are restic-covered
@@ -327,7 +311,8 @@ does not cross `/`):
 - Label flip ahead of pod compliance = admission outage → always flip
   label and volumes in the same commit.
 - Silent storage-root revert after a k3s upgrade = unexcluded,
-  unsnapshotted data → proof gates + recheck line (step 1).
+  unsnapshotted data → theoretical only (the root is data-dir-derived,
+  source-verified); recheck line (step 1) is the insurance.
 - forgejo restart blips Flux's git source; running apps unaffected.
 - `kubectl delete pvc` destroys data (Delete reclaim) → prune
   annotations + a docs warning; never delete PVCs by hand.
@@ -336,6 +321,6 @@ does not cross `/`):
   manual backup job + restic size-delta gate for migrated apps,
   `flux get ks` all green.
 
-Suggested split: steps 1–3 in the first session (host task, git
+Suggested split: steps 1–3 in the first session (backup PR, git
 conventions, benchmark), then roughly one app per session, steps 6–7 as
 the closing session.
