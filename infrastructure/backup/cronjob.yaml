@@ -125,11 +125,15 @@ spec:
                     --exclude=/data/unifictl/config/data/db \
                     --exclude=/data/unifictl/config/logs
                   # group by paths, not host: legacy snapshots predate the
-                  # fixed pod hostname and would fragment host groups
+                  # fixed pod hostname and would fragment host groups.
+                  # forget is metadata-only; --prune (physical pack cleanup)
+                  # is only needed weekly, restic docs advise against nightly
+                  prune=""
+                  if [ "$(date +%u)" = "7" ]; then prune=--prune; fi
                   /usr/bin/restic forget \
                     --group-by paths \
                     --keep-daily 7 --keep-weekly 4 --keep-monthly 3 \
-                    --prune
+                    $prune
                   # weekly integrity check on Sunday
                   if [ "$(date +%u)" = "7" ]; then
                     /usr/bin/restic check --read-data-subset=5%

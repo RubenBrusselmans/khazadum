@@ -13,6 +13,9 @@ These cover application data only. The k3s state itself can be rebuilt from git 
 - The job pod has a fixed `hostname: backup`, so restic finds a parent
   snapshot and nightly runs only read changed files (~16 min instead of
   ~42 min). Do not remove it: without it every run is a full read.
+- `restic forget` (metadata-only) runs nightly; `--prune` (physical pack
+  cleanup) and the 5% read check run on Sundays only. Weeknights take
+  ~5 min, Sundays ~20 min. Space of deleted files is reclaimed weekly.
 
 Restic does the backup work, and rclone is the pipe to Proton Drive.
 
