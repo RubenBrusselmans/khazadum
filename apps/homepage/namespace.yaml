@@ -3,4 +3,4 @@ kind: Namespace
 metadata:
   name: homepage
   labels:
-    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/enforce: restricted

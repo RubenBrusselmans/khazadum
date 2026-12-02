@@ -61,6 +61,5 @@ spec:
               mountPath: /app/config
       volumes:
         - name: config
-          hostPath:
-            path: /data/crypt/homepage/config
-            type: Directory
+          persistentVolumeClaim:
+            claimName: homepage-config
