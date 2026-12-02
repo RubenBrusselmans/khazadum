@@ -114,6 +114,5 @@ spec:
             requests: { cpu: 100m, memory: 1Gi }
       volumes:
         - name: postgres-data
-          hostPath:
-            path: /data/crypt/keycloak/postgres
-            type: DirectoryOrCreate
+          persistentVolumeClaim:
+            claimName: keycloak-pg
