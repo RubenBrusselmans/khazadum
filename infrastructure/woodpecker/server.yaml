@@ -23,7 +23,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: server
-        image: woodpeckerci/woodpecker-server:v3.20.1@sha256:0f31560e29d67ec4a06d6eeee4bac38d2a2697a6a741b8a0db3998180f3a3517
+        image: woodpeckerci/woodpecker-server:v3.21.0@sha256:54000bd06b022dcac0b8fd987072c43766ed10b7643cf25ad9ff70af51196f08
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
