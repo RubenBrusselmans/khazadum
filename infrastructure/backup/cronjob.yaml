@@ -122,7 +122,7 @@ spec:
                     --exclude=/data/k3s/server \
                     --exclude='/data/k3s/storage/pvc-*prometheus-db*' \
                     --exclude=/data/nextcloud/mariadb \
-                    --exclude=/data/ai/openwebui/cache \
+                    --exclude='/data/k3s/storage/pvc-*_openwebui_openwebui-data/cache' \
                     --exclude=/data/jellyfin/cache \
                     --exclude=/data/jellyfin/.cache \
                     --exclude=/data/unifictl/config/data/db \

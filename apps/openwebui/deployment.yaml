@@ -78,6 +78,5 @@ spec:
           mountPath: /app/backend/data
       volumes:
       - name: openwebui-data
-        hostPath:
-          path: /data/crypt/ai/openwebui
-          type: Directory
+        persistentVolumeClaim:
+          claimName: openwebui-data
