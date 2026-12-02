@@ -9,3 +9,4 @@ resources:
   - woodpecker.yaml
   - cert-manager.yaml
   - pki.yaml
+  - storage.yaml

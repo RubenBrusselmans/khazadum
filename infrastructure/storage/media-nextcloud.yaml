@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: media-nextcloud
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: "disabled"
+spec:
+  capacity:
+    storage: 1500Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: nextcloud
+    name: media-nextcloud
+  hostPath:
+    path: /data/crypt/media/media
+    type: Directory
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - tower
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: media-nextcloud
+  namespace: nextcloud
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: "disabled"
+spec:
+  accessModes:
+    - ReadWriteOnce
+  volumeMode: Filesystem
+  storageClassName: ""
+  volumeName: media-nextcloud
+  resources:
+    requests:
+      storage: 1500Gi

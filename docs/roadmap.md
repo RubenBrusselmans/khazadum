@@ -10,6 +10,9 @@ decisions made together with the operator). Completed steps are removed,
 with their outcomes folded into the Decisions section: on 2026-11-29 the
 backup carve-out, the PVC conventions and the GPU benchmark were finished
 and removed — they were steps 1–3, so the remaining steps are renumbered.
+On 2026-12-02 the static PV pair (then step 1) landed in
+`infrastructure/storage/` and was removed; the remaining steps renumbered
+again.
 
 ## 1. Pod security standards: enforce baseline/restricted fleet-wide
 
@@ -49,7 +52,9 @@ is ever recreated).
    backing, so pods pass baseline/restricted. Zero data movement,
    stable path (no gundabad changes, no random-uid coupling), outside
    the provisioner's Delete-reclaim lifecycle. App-owned state gets
-   dynamic PVCs.
+   dynamic PVCs. The pair landed 2026-12-02 (`infrastructure/storage/`):
+   both PVs `Retain` + prune-disabled, pre-bound to their PVCs; the
+   PVCs sit idle until the per-app migrations flip the deployments.
 3. node-exporter and alloy (the remaining hostPath consumers in
    observability): leave the cluster entirely, run as NixOS host
    services (`services.prometheus.exporters.node`, `services.alloy`).
@@ -115,19 +120,7 @@ is ever recreated).
   kube-system stays unlabeled — svclb-traefik uses hostPorts 80/443
   (not hostNetwork), which baseline also forbids.
 
-### Step 1: static PV pair for the media tree (small PR)
-
-- New `infrastructure/storage/` (added to
-  `clusters/khazadum/infrastructure/kustomization.yaml`): `media` →
-  `/data/crypt/media` (jellyfin) and `media-nextcloud` →
-  `/data/crypt/media/media` (nextcloud), both `hostPath`,
-  nodeAffinity `tower`, `storageClassName: ""`, pre-bound via
-  `claimRef` + `volumeName`, `type: Directory`, `reclaimPolicy:
-  Retain`, prune-annotated.
-- Media path, restic exclude `/data/media` and gundabad stay untouched.
-- Can land any time before the nextcloud and jellyfin migrations.
-
-### Step 2: per-app storage migration (one PR each, easy → hard)
+### Step 1: per-app storage migration (one PR each, easy → hard)
 
 Mechanics per app are documented in
 [deploying-apps.md](deploying-apps.md) ("Migrating an app from hostPath
@@ -163,7 +156,7 @@ does not cross `/`):
 - `/data/backups`, `/data/media`, `/data/gaming`, `/data/unifictl/...`
   unchanged (host-side, not k8s)
 
-### Step 3: observability + node-agent exit
+### Step 2: observability + node-agent exit
 
 - kube-prometheus-stack values: `prometheus-node-exporter.enabled:
   false`; delete the alloy HelmRelease (keep the grafana
@@ -188,7 +181,7 @@ does not cross `/`):
   then `enforce: restricted`; settle for baseline only if the charts
   resist.
 
-### Step 4: final labels + docs
+### Step 3: final labels + docs
 
 - `warn: restricted` on all baseline namespaces (continuous violation
   visibility).
@@ -225,5 +218,5 @@ does not cross `/`):
   manual backup job + restic size-delta gate for migrated apps,
   `flux get ks` all green.
 
-Suggested split: step 1 as a standalone small PR, then roughly one app
-per session (step 2), steps 3–4 as the closing session.
+Suggested split: roughly one app per session (step 1), steps 2–3 as the
+closing session.
