@@ -121,7 +121,7 @@ spec:
                     --exclude=/data/k3s/data \
                     --exclude=/data/k3s/server \
                     --exclude='/data/k3s/storage/pvc-*prometheus-db*' \
-                    --exclude=/data/nextcloud/mariadb \
+                    --exclude='/data/k3s/storage/pvc-*_nextcloud_mariadb-data' \
                     --exclude='/data/k3s/storage/pvc-*_openwebui_openwebui-data/cache' \
                     --exclude=/data/jellyfin/cache \
                     --exclude=/data/jellyfin/.cache \

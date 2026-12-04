@@ -223,21 +223,17 @@ spec:
               mountPath: /dumps
       volumes:
         - name: mariadb-data
-          hostPath:
-            path: /data/crypt/nextcloud/mariadb
-            type: DirectoryOrCreate
+          persistentVolumeClaim:
+            claimName: mariadb-data
         - name: redis-data
-          hostPath:
-            path: /data/crypt/nextcloud/redis
-            type: DirectoryOrCreate
+          persistentVolumeClaim:
+            claimName: redis-data
         - name: dumps
-          hostPath:
-            path: /data/crypt/nextcloud/dumps
-            type: DirectoryOrCreate
+          persistentVolumeClaim:
+            claimName: dumps
         - name: nextcloud-config
-          hostPath:
-            path: /data/crypt/nextcloud/nextcloud
-            type: DirectoryOrCreate
+          persistentVolumeClaim:
+            claimName: nextcloud-config
         - name: php-overrides
           configMap:
             name: nextcloud-php-overrides
@@ -245,6 +241,5 @@ spec:
           configMap:
             name: nextcloud-nginx
         - name: media
-          hostPath:
-            path: /data/crypt/media/media
-            type: DirectoryOrCreate
+          persistentVolumeClaim:
+            claimName: media-nextcloud
