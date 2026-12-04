@@ -138,3 +138,30 @@ needs rework before use.
    unexplained jump means an un-excluded path crept in.
 6. Delete the old `/data/crypt/<app>` tree only after 3 consecutive
    green backup runs; until then the `cp -a` original is the rollback.
+
+Gotchas from the 2026-12 migration round:
+
+- local-path is WaitForFirstConsumer: a fresh PVC stays Pending until
+  its first consumer mounts it — expect a brief KS not-Ready blip
+  between the PVC commit and the migration Job binding it.
+- `flux reconcile ks <app> --with-source --timeout=…` can abort before
+  the apply (shared artifact still building; `dependsOn` chains make
+  dependent reconciles fail outright). The CLI timeout does not cancel
+  the server-side reconcile — re-check before retrying. After any
+  resume, verify the applied revision hash matches the flip commit: a
+  stale artifact applies the pre-flip revision and lets the app boot
+  on its emptied old tree (nextcloud reseeded a fresh install).
+- Order: push PVC commit → reconcile → verify PVC exists → suspend →
+  scale 0 → move data → flip commit → resume + reconcile
+  `--with-source`.
+- Moving data: renames are refused across bind mounts (busybox `mv`
+  silently falls back to a full copy) — move host-side with
+  `find <src> -mindepth 1 -maxdepth 1 -exec mv {} <pvc-dir> ';'`
+  (instant same-dataset renames). With `mv` the old tree is gone
+  immediately: rollback = revert + `mv` back, and step 6 is moot.
+- busybox in Jobs: no `mv src/. dst/`, no `find -exec … +`, no `-uid`.
+- One boot per migration, never a storm: rapid restarts wedge E2EE
+  sessions (hermes 2026-12-04 — drained the operator's OTK pool; fix
+  was Element restart + one clean app restart). The app's real
+  functional gate (Matrix round-trip etc.) is load-bearing, never
+  waive it.
