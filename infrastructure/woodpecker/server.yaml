@@ -76,6 +76,5 @@ spec:
           mountPath: /var/lib/woodpecker
       volumes:
       - name: server-data
-        hostPath:
-          path: /data/crypt/woodpecker
-          type: DirectoryOrCreate
+        persistentVolumeClaim:
+          claimName: woodpecker-server

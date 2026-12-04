@@ -60,6 +60,5 @@ spec:
           mountPath: /etc/woodpecker
       volumes:
       - name: agent-config
-        hostPath:
-          path: /data/crypt/woodpecker/agent
-          type: DirectoryOrCreate
+        persistentVolumeClaim:
+          claimName: woodpecker-agent
