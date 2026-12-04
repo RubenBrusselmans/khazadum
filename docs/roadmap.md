@@ -129,16 +129,21 @@ recorded there too. Per-app specifics:
 
 | # | app | PVCs (size) | uid fix | label | notes |
 |---|-----|-------------|---------|-------|-------|
-| 1 | git | data 10Gi | — (1000) | restricted | Flux's own git source: brief fetch outage, pick a quiet moment, verify `flux get sources git` |
-| 2 | hermes | data 5Gi | — (10000) | baseline | root bootstrap init stays ([hermes.md](hermes.md)) |
-| 3 | woodpecker | server 10Gi, agent 1Gi | — (1000) | baseline | CI pods are PVC-workspaced, no hostPath; run one pipeline (kaniko) after the flip |
-| 4 | nextcloud | mariadb 20Gi, redis 2Gi, dumps 10Gi, html 50Gi, media → static PV | chown 999 / 999 / — / 33:33 (dumps: none — db-dump already runs as 999) | restricted | 5 mounts incl. the ro nginx share of the html PVC; mariadb exclude below (dumps stay the DB backup); most complex, last of the dynamic ones |
-| 5 | jellyfin | config 10Gi, media → static PV | PUID 1001 tree untouched | baseline | GPU kept; s6 caps at baseline |
+| 1 | woodpecker | server 10Gi, agent 1Gi | — (1000) | baseline | CI pods are PVC-workspaced, no hostPath; run one pipeline (kaniko) after the flip |
+| 2 | nextcloud | mariadb 20Gi, redis 2Gi, dumps 10Gi, html 50Gi, media → static PV | chown 999 / 999 / — / 33:33 (dumps: none — db-dump already runs as 999) | restricted | 5 mounts incl. the ro nginx share of the html PVC; mariadb exclude below (dumps stay the DB backup); most complex, last of the dynamic ones |
+| 3 | jellyfin | config 10Gi, media → static PV | PUID 1001 tree untouched | baseline | GPU kept; s6 caps at baseline |
 
 Batch done 2026-12-02 (homepage pilot + openwebui, wiki-js, keycloak in
 one session): every pod spec was already restricted-compliant, so each
-PR was volume+label only. Gotchas learned, applying to the remaining
-apps:
+PR was volume+label only. git done 2026-12-04 (Flux's own source: the
+flip revision is pushed while the KS is suspended, Forgejo comes back
+up on the old hostPath, then the resume applies the flip — two outage
+windows, ~1 min copy + seconds roll; the git-data PVC was hand-applied
+while suspended and adopted cleanly on resume). hermes done 2026-12-04
+(2.4G/118k files incl. the dependency environment; stage2 bootstrap ran
+clean on the copy; label baseline — the root bootstrap initContainer
+stays, [hermes.md](hermes.md)). Gotchas learned, applying to the
+remaining apps:
 
 - local-path is WaitForFirstConsumer: a freshly pushed PVC sits Pending
   until its first consumer mounts it — expect a brief KS not-Ready blip
@@ -148,13 +153,29 @@ apps:
   *before* the apply while the shared artifact is still building — and
   app KS `dependsOn` chains make the dependent reconciles fail
   outright (openwebui/wiki-js depend on keycloak). Check the PVC
-  exists after each reconcile; resume+suspend again if not.
+  exists after each reconcile; resume+suspend again if not. Note the
+  CLI timeout does not cancel the server-side reconcile — the apply
+  can land seconds later; re-check before retrying.
+- Suspending a KS before its PVC commit lands inverts the creation
+  order (git needed a hand-applied PVC). Standard order: push PVC
+  commit → reconcile → verify PVC exists → *then* suspend.
 - Jobs need a longer `ttlSecondsAfterFinished` (keycloak's migration
   Job self-deleted with its logs after 1h; verify logs immediately or
-  set 6h).
+  set 6h — later Jobs use 6h).
 - `du` comparisons across the app trees vs `k3s/storage` are misleading
   (per-dataset ZFS compression/recordsize) — file counts are the copy
-  signal.
+  signal; restic's stored size is the real content size.
+- **One boot per migration, never a storm.** hermes' data migration
+  (2026-12-04) involved 3–4 rapid pod boots; the restart storm drained
+  the operator's Element one-time-key pool, hermes' outbound Megolm
+  session got wedged ("marked shared, keys never delivered"), and E2EE
+  broke one-way until the wedge was cleared (Element restart to
+  re-upload OTKs + one clean hermes restart). The copied crypto store
+  was never at fault — content was verified identical. The hermes
+  verification gate (Matrix round-trip from Element) exists exactly for
+  this; it is load-bearing and must not be waived. Backup gates for
+  git (`14bc85a3`, 337 MiB raw) and hermes (`59a807aa`, 118k files)
+  both passed.
 
 The old hostPath trees are deleted only after 3 consecutive good
 backups (recipe step 6).
