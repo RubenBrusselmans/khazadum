@@ -74,6 +74,5 @@ spec:
               mountPath: /opt/data
       volumes:
         - name: hermes
-          hostPath:
-            path: /data/crypt/hermes
-            type: Directory
+          persistentVolumeClaim:
+            claimName: hermes-data
