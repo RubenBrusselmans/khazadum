@@ -123,8 +123,8 @@ spec:
                     --exclude='/data/k3s/storage/pvc-*prometheus-db*' \
                     --exclude='/data/k3s/storage/pvc-*_nextcloud_mariadb-data' \
                     --exclude='/data/k3s/storage/pvc-*_openwebui_openwebui-data/cache' \
-                    --exclude=/data/jellyfin/cache \
-                    --exclude=/data/jellyfin/.cache \
+                    --exclude='/data/k3s/storage/pvc-*_jellyfin_jellyfin-config/cache' \
+                    --exclude='/data/k3s/storage/pvc-*_jellyfin_jellyfin-config/.cache' \
                     --exclude=/data/unifictl/config/data/db \
                     --exclude=/data/unifictl/config/logs
                   # group by paths, not host: legacy snapshots predate the

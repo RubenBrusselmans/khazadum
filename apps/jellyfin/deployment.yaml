@@ -55,13 +55,11 @@ spec:
             privileged: true
       volumes:
         - name: jellyfin-config
-          hostPath:
-            path: /data/crypt/jellyfin
-            type: DirectoryOrCreate
+          persistentVolumeClaim:
+            claimName: jellyfin-config
         - name: data
-          hostPath:
-            path: /data/crypt/media
-            type: DirectoryOrCreate
+          persistentVolumeClaim:
+            claimName: media
         - name: dev-dri
           hostPath:
             path: /dev/dri
