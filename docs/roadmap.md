@@ -129,22 +129,35 @@ recorded there too. Per-app specifics:
 
 | # | app | PVCs (size) | uid fix | label | notes |
 |---|-----|-------------|---------|-------|-------|
-| 1 | openwebui | data 10Gi | — (1000) | restricted | cache exclude below |
-| 2 | wiki-js | pg 5Gi | chown 70:70 | restricted | PGDATA subdir |
-| 3 | keycloak | pg 10Gi | chown 999 | restricted | |
-| 4 | git | data 10Gi | — (1000) | restricted | Flux's own git source: brief fetch outage, pick a quiet moment, verify `flux get sources git` |
-| 5 | hermes | data 5Gi | — (10000) | baseline | root bootstrap init stays ([hermes.md](hermes.md)) |
-| 6 | woodpecker | server 10Gi, agent 1Gi | — (1000) | baseline | CI pods are PVC-workspaced, no hostPath; run one pipeline (kaniko) after the flip |
-| 7 | nextcloud | mariadb 20Gi, redis 2Gi, dumps 10Gi, html 50Gi, media → static PV | chown 999 / 999 / — / 33:33 (dumps: none — db-dump already runs as 999) | restricted | 5 mounts incl. the ro nginx share of the html PVC; mariadb exclude below (dumps stay the DB backup); most complex, last of the dynamic ones |
-| 8 | jellyfin | config 10Gi, media → static PV | PUID 1001 tree untouched | baseline | GPU kept; s6 caps at baseline |
+| 1 | git | data 10Gi | — (1000) | restricted | Flux's own git source: brief fetch outage, pick a quiet moment, verify `flux get sources git` |
+| 2 | hermes | data 5Gi | — (10000) | baseline | root bootstrap init stays ([hermes.md](hermes.md)) |
+| 3 | woodpecker | server 10Gi, agent 1Gi | — (1000) | baseline | CI pods are PVC-workspaced, no hostPath; run one pipeline (kaniko) after the flip |
+| 4 | nextcloud | mariadb 20Gi, redis 2Gi, dumps 10Gi, html 50Gi, media → static PV | chown 999 / 999 / — / 33:33 (dumps: none — db-dump already runs as 999) | restricted | 5 mounts incl. the ro nginx share of the html PVC; mariadb exclude below (dumps stay the DB backup); most complex, last of the dynamic ones |
+| 5 | jellyfin | config 10Gi, media → static PV | PUID 1001 tree untouched | baseline | GPU kept; s6 caps at baseline |
 
-Pilot done 2026-12-02 (homepage, config 1Gi, no uid fix): the pod spec
-was already restricted-compliant, so the PR was volume+label only. One
-gotcha for the remaining apps: local-path is WaitForFirstConsumer, so a
-freshly pushed PVC sits Pending until its first consumer mounts it —
-expect a brief KS not-Ready blip (possible Matrix alert) between the
-PVC commit and the migration Job binding it. The old hostPath tree is
-deleted only after 3 consecutive good backups (recipe step 6).
+Batch done 2026-12-02 (homepage pilot + openwebui, wiki-js, keycloak in
+one session): every pod spec was already restricted-compliant, so each
+PR was volume+label only. Gotchas learned, applying to the remaining
+apps:
+
+- local-path is WaitForFirstConsumer: a freshly pushed PVC sits Pending
+  until its first consumer mounts it — expect a brief KS not-Ready blip
+  (possible Matrix alert) between the PVC commit and the migration Job
+  binding it.
+- `flux reconcile ks <app> --with-source --timeout=30s` can abort
+  *before* the apply while the shared artifact is still building — and
+  app KS `dependsOn` chains make the dependent reconciles fail
+  outright (openwebui/wiki-js depend on keycloak). Check the PVC
+  exists after each reconcile; resume+suspend again if not.
+- Jobs need a longer `ttlSecondsAfterFinished` (keycloak's migration
+  Job self-deleted with its logs after 1h; verify logs immediately or
+  set 6h).
+- `du` comparisons across the app trees vs `k3s/storage` are misleading
+  (per-dataset ZFS compression/recordsize) — file counts are the copy
+  signal.
+
+The old hostPath trees are deleted only after 3 consecutive good
+backups (recipe step 6).
 
 Restic exclude remap (spread over the PRs; restic glob semantics: `*`
 does not cross `/`):
@@ -153,13 +166,14 @@ does not cross `/`):
   excluded forever (decision 5: state children); app PVC data under
   `storage/` is simply covered. After every k3s upgrade, re-check that
   new data-dir children are excluded too (note in cronjob.yaml).
-- `/data/nextcloud/mariadb` →
-  `/data/k3s/storage/pvc-*_nextcloud_mariadb-data`
 - `/data/jellyfin/cache` and `/data/jellyfin/.cache` →
   `/data/k3s/storage/pvc-*_jellyfin_jellyfin-config/cache` and
   `.../pvc-*_jellyfin_jellyfin-config/.cache`
-- `/data/ai/openwebui/cache` →
-  `/data/k3s/storage/pvc-*_openwebui_openwebui-data/cache`
+- `/data/nextcloud/mariadb` →
+  `/data/k3s/storage/pvc-*_nextcloud_mariadb-data`
+- done 2026-12-02: `/data/ai/openwebui/cache` →
+  `/data/k3s/storage/pvc-*_openwebui_openwebui-data/cache` (live and
+  verified — the batch backup showed no cache blob)
 - `/data/backups`, `/data/media`, `/data/gaming`, `/data/unifictl/...`
   unchanged (host-side, not k8s)
 
