@@ -129,8 +129,7 @@ recorded there too. Per-app specifics:
 
 | # | app | PVCs (size) | uid fix | label | notes |
 |---|-----|-------------|---------|-------|-------|
-| 1 | nextcloud | mariadb 20Gi, redis 2Gi, dumps 10Gi, html 50Gi, media → static PV | chown 999 / 999 / — / 33:33 (dumps: none — db-dump already runs as 999) | restricted | 5 mounts incl. the ro nginx share of the html PVC; mariadb exclude below (dumps stay the DB backup); most complex, last of the dynamic ones |
-| 2 | jellyfin | config 10Gi, media → static PV | PUID 1001 tree untouched | baseline | GPU kept; s6 caps at baseline |
+| 1 | jellyfin | config 10Gi, media → static PV | PUID 1001 tree untouched | baseline | GPU kept; s6 caps at baseline |
 
 Batch done 2026-12-02 (homepage pilot + openwebui, wiki-js, keycloak in
 one session): every pod spec was already restricted-compliant, so each
@@ -158,6 +157,17 @@ remaining apps:
 - Suspending a KS before its PVC commit lands inverts the creation
   order (git needed a hand-applied PVC). Standard order: push PVC
   commit → reconcile → verify PVC exists → *then* suspend.
+- `flux resume ks <app>` applies whatever artifact the source has
+  *right now* — it can race the artifact refresh and apply the
+  pre-flip revision (nextcloud's resume applied commit A while commit
+  B was already pushed; the stale pod reseeded a fresh nextcloud into
+  the emptied hostPath tree). Always follow a resume with
+  `flux reconcile ks <app> --with-source`, and verify the applied
+  revision hash matches the flip commit before trusting the state.
+- busybox quirks inside migration Jobs: `mv src/. dst/` is a GNU-ism
+  and fails outright; `find -exec ... +` and `-uid` are unsupported.
+  `find -exec ... ';'` works. Tool differences burned real time —
+  prefer GNU coreutils/findutils host-side for anything moving data.
 - Jobs need a longer `ttlSecondsAfterFinished` (keycloak's migration
   Job self-deleted with its logs after 1h; verify logs immediately or
   set 6h — later Jobs use 6h).
@@ -178,7 +188,16 @@ remaining apps:
 woodpecker.sqlite + agent.conf; the shared hostPath tree was split into
 a server PVC [agent subtree excluded] and an agent PVC; the kaniko
 keycloak pipeline ran clean under `baseline`, proving CI step pods
-admit — the CI-pod gate; backup snapshot `73d476d6`).
+admit — the CI-pod gate; backup snapshot `73d476d6`). nextcloud done
+2026-12-04, the last dynamic migration (mariadb/redis/dumps/html moved
+by **host-side `mv`** — same-dataset rename, instant even for the 88G
+html tree; the `media` mount flipped to the pre-bound static PV with
+zero data movement; label `restricted`; `occ status` clean). Deviations
+recorded: with `mv`, the old trees are gone immediately — rollback is
+revert + `mv` back, and the "3 backups then delete" step is moot for
+moved paths; renames are refused across bind mounts (busybox `mv`
+silently falls back to copy), so the move must happen host-side, not
+inside a Job.
 
 The old hostPath trees are deleted only after 3 consecutive good
 backups (recipe step 6).
@@ -240,10 +259,12 @@ does not cross `/`):
 
 - `restricted`: ansible, cert-manager, renovate, homepage, openwebui,
   wiki-js, keycloak, git, nextcloud, observability (if the charts
-  comply)
-- `baseline`: jellyfin, hermes, woodpecker
-- `privileged`: backup only (restic's `/data/crypt` hostPath —
-  documented permanent exception)
+  comply; device-metrics-exporter blocks this until the GPU item below
+  lands)
+- `baseline`: hermes, woodpecker
+- `privileged`: backup (restic's `/data/crypt` hostPath) and jellyfin
+  (GPU devices-cgroup wall, decision 1 — both documented permanent
+  exceptions unless the GPU item below lands)
 - external: gundabad (their repo, `warn: baseline` as
   insurance); unlabeled: flux-system (warn only), kube-system
 
@@ -265,3 +286,32 @@ does not cross `/`):
 
 Suggested split: roughly one app per session (step 1), steps 2–3 as the
 closing session.
+
+## 2. GPU without privileged pods (reopens the PSS end state)
+
+New finding 2026-12-04 (external review + this repo's own
+[security.md](security.md) "real fix" note). The devices-cgroup wall
+that forced `privileged: true` on jellyfin (and blocks
+device-metrics-exporter) can be unblocked without weakening PSA:
+kubelet-mediated device access. Two viable shapes on this cluster
+(containerd 2.2.7, k8s 1.35):
+
+- **CDI** (leanest): a declarative CDI spec on the host (NixOS config)
+  declaring `/dev/dri/renderD128` + the device-cgroup rule; jellyfin
+  requests it via a `cdi.k8s.io/*` annotation; containerd injects
+  device + cgroup rule at container creation. No DaemonSet, no new
+  image supply chain.
+- **`rocm/k8s-device-plugin`** (upstream): DaemonSet advertising
+  `amd.com/gpu` (render + kfd pairs). Needed only if
+  device-metrics-exporter stays in-cluster — its metrics require
+  `/dev/kfd`, which CDI-for-jellyfin deliberately does not expose.
+
+Plan sketch: move device-metrics-exporter to a NixOS host service
+(decision-3 playbook — it reads host GPU state, needs no k8s
+privileges); pick CDI or plugin for jellyfin; drop `privileged: true`,
+add `supplementalGroups` with the host render GID; re-run the 2026-11-29
+VAAPI benchmark as the gate (1080p HEVC→AV1, 4 Mbps, zero dropped
+frames, CPU stays low); then jellyfin flips `restricted` and the end
+state above completes. This reverses decision 1 deliberately — the
+three earlier de-privileging attempts failed on the cgroup wall, which
+only kubelet-mediated access (CDI/plugin) removes.
