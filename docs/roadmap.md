@@ -129,9 +129,8 @@ recorded there too. Per-app specifics:
 
 | # | app | PVCs (size) | uid fix | label | notes |
 |---|-----|-------------|---------|-------|-------|
-| 1 | woodpecker | server 10Gi, agent 1Gi | — (1000) | baseline | CI pods are PVC-workspaced, no hostPath; run one pipeline (kaniko) after the flip |
-| 2 | nextcloud | mariadb 20Gi, redis 2Gi, dumps 10Gi, html 50Gi, media → static PV | chown 999 / 999 / — / 33:33 (dumps: none — db-dump already runs as 999) | restricted | 5 mounts incl. the ro nginx share of the html PVC; mariadb exclude below (dumps stay the DB backup); most complex, last of the dynamic ones |
-| 3 | jellyfin | config 10Gi, media → static PV | PUID 1001 tree untouched | baseline | GPU kept; s6 caps at baseline |
+| 1 | nextcloud | mariadb 20Gi, redis 2Gi, dumps 10Gi, html 50Gi, media → static PV | chown 999 / 999 / — / 33:33 (dumps: none — db-dump already runs as 999) | restricted | 5 mounts incl. the ro nginx share of the html PVC; mariadb exclude below (dumps stay the DB backup); most complex, last of the dynamic ones |
+| 2 | jellyfin | config 10Gi, media → static PV | PUID 1001 tree untouched | baseline | GPU kept; s6 caps at baseline |
 
 Batch done 2026-12-02 (homepage pilot + openwebui, wiki-js, keycloak in
 one session): every pod spec was already restricted-compliant, so each
@@ -175,7 +174,11 @@ remaining apps:
   verification gate (Matrix round-trip from Element) exists exactly for
   this; it is load-bearing and must not be waived. Backup gates for
   git (`14bc85a3`, 337 MiB raw) and hermes (`59a807aa`, 118k files)
-  both passed.
+  both passed. woodpecker done 2026-12-04 (whole tree was 2 files:
+woodpecker.sqlite + agent.conf; the shared hostPath tree was split into
+a server PVC [agent subtree excluded] and an agent PVC; the kaniko
+keycloak pipeline ran clean under `baseline`, proving CI step pods
+admit — the CI-pod gate; backup snapshot `73d476d6`).
 
 The old hostPath trees are deleted only after 3 consecutive good
 backups (recipe step 6).
