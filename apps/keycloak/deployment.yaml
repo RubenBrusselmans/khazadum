@@ -56,7 +56,7 @@ spec:
             - name: postgres-data
               mountPath: /var/lib/postgresql/data
         - name: keycloak
-          image: git.khazadum.net/ruben/keycloak-khazadum:latest@sha256:99e01e6b8d41e73b79c1ec78c0733b08aa641a6c5c092c5b10622f96db61133c
+          image: git.khazadum.net/ruben/keycloak-khazadum:latest@sha256:18c459bb11c7030e688fd22409e564c8c4ff0c9aaea609a16b0e8c79c100fbf1
           securityContext:
             runAsUser: 1000
             runAsNonRoot: true
