@@ -23,7 +23,7 @@ spec:
       # then the hardened runtime container starts.
       initContainers:
         - name: bootstrap
-          image: docker.io/nousresearch/hermes-agent:latest@sha256:08cb9e4a747055943ab6e7d9c3940c1a622cd032e7bf2f0c63cf9afcb080158a
+          image: docker.io/nousresearch/hermes-agent:latest@sha256:a573bcc2879965f535d2f4be4dae7165df041f162872afde5ad5d87064682761
           command:
             - sh
             - -c
@@ -35,7 +35,7 @@ spec:
               mountPath: /opt/data
       containers:
         - name: hermes
-          image: docker.io/nousresearch/hermes-agent:latest@sha256:08cb9e4a747055943ab6e7d9c3940c1a622cd032e7bf2f0c63cf9afcb080158a
+          image: docker.io/nousresearch/hermes-agent:latest@sha256:a573bcc2879965f535d2f4be4dae7165df041f162872afde5ad5d87064682761
           # main-wrapper.sh's non-root branch execs the CMD directly
           # (uid 10000 = the image's baked hermes user, no s6-setuidgid).
           command: ["/opt/hermes/docker/main-wrapper.sh"]
