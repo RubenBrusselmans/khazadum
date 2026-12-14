@@ -75,7 +75,7 @@ spec:
             - name: redis-data
               mountPath: /data
         - name: nextcloud
-          image: docker.io/library/nextcloud:35.0.4-fpm@sha256:fcb9e287763d4a6fde8235d4a23f9812affb02735d05d11417d12d7baba3cae0
+          image: docker.io/library/nextcloud:35.0.4-fpm@sha256:7c58b50ccab5ac65a948dc2a2f5cc4319135aebe28daa09c661e0f32ed853c06
           securityContext:
             runAsUser: 33
             runAsGroup: 33
@@ -121,7 +121,7 @@ spec:
               subPath: zz-session-override.ini
               readOnly: true
         - name: nginx
-          image: docker.io/library/nginx:alpine@sha256:15306c4d74667b1bc983f3683fd35331b2eceb1325c860df6905b568b3a0ebbb
+          image: docker.io/library/nginx:alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
           # the stock docker-entrypoint.d scripts assume root-owned paths
           command: ["nginx", "-g", "daemon off;"]
           securityContext:
@@ -144,7 +144,7 @@ spec:
               subPath: nginx.conf
               readOnly: true
         - name: cron
-          image: docker.io/library/nextcloud:35.0.4-fpm@sha256:fcb9e287763d4a6fde8235d4a23f9812affb02735d05d11417d12d7baba3cae0
+          image: docker.io/library/nextcloud:35.0.4-fpm@sha256:7c58b50ccab5ac65a948dc2a2f5cc4319135aebe28daa09c661e0f32ed853c06
           command: ["/bin/sh", "-c"]
           args:
             - |
