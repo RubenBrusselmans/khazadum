@@ -42,6 +42,13 @@
       "allowedVersions": "/^11\\./"
     },
     {
+      "description": "Pin postgres to version 18.",
+      "matchPackageNames": [
+        "docker.io/library/postgres"
+      ],
+      "allowedVersions": "/^18\\./"
+    },
+    {
       "description": "Alerting (matrix-receiver) should be PR with manual merge.",
       "matchPackageNames": ["docker.io/metio/matrix-alertmanager-receiver"],
       "automerge": false,
