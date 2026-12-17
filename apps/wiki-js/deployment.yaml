@@ -20,7 +20,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: wiki-js
-          image: docker.io/requarks/wiki:3@sha256:47cb6f7c5020042ff7d073060338f7a916887e3d28e07ca6cfc4d4fdd3a7ad27
+          image: docker.io/requarks/wiki:3@sha256:3ba365742121fe3bd16a711cc2e622ff2789fc0c9b3d565832cd301f8edce638
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -61,7 +61,7 @@ spec:
           resources:
             requests: { cpu: 50m, memory: 640Mi }
         - name: postgres
-          image: docker.io/library/postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+          image: docker.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
           securityContext:
             runAsUser: 70
             runAsGroup: 70
