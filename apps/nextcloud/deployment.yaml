@@ -75,7 +75,7 @@ spec:
             - name: redis-data
               mountPath: /data
         - name: nextcloud
-          image: docker.io/library/nextcloud:35.0.4-fpm@sha256:7c58b50ccab5ac65a948dc2a2f5cc4319135aebe28daa09c661e0f32ed853c06
+          image: docker.io/library/nextcloud:35.0.4-fpm@sha256:fdde04203ecba97ea23fd1bd09a1f4630a921ce4628d839a37de75d93dc59300
           securityContext:
             runAsUser: 33
             runAsGroup: 33
@@ -144,7 +144,7 @@ spec:
               subPath: nginx.conf
               readOnly: true
         - name: cron
-          image: docker.io/library/nextcloud:35.0.4-fpm@sha256:7c58b50ccab5ac65a948dc2a2f5cc4319135aebe28daa09c661e0f32ed853c06
+          image: docker.io/library/nextcloud:35.0.4-fpm@sha256:fdde04203ecba97ea23fd1bd09a1f4630a921ce4628d839a37de75d93dc59300
           command: ["/bin/sh", "-c"]
           args:
             - |
