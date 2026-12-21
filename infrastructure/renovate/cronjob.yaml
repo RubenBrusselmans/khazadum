@@ -27,7 +27,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: renovate
-              image: docker.io/renovate/renovate:45.44.2@sha256:163f158146c198ba5347eeca9189f2b56e72cd552fa03fdb4b355709f0ae2618
+              image: docker.io/renovate/renovate:45.44.5@sha256:67beef6bf499ef80d782013021fa468073c319ef5a8bdce524af75e3bf2a5c69
               securityContext:
                 allowPrivilegeEscalation: false
                 capabilities:
