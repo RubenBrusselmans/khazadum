@@ -18,6 +18,7 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
+        supplementalGroups: [303]
       containers:
         - name: jellyfin
           image: lscr.io/linuxserver/jellyfin:latest@sha256:934dee66596a9e6c81ea838cb9c436ca22f6fa34642c2b87ca1b36c8e975e924
@@ -57,7 +58,7 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
-            supplementalGroups: [303]
+              add: [CHOWN, SETGID, SETUID]
       volumes:
         - name: jellyfin-config
           persistentVolumeClaim:
