@@ -94,7 +94,7 @@ spec:
         requests: { cpu: 50m, memory: 128Mi }
         limits: { memory: 256Mi }
 
-    prometheusNodeExporter:
+    nodeExporter:
       enabled: false
 
     grafana:
