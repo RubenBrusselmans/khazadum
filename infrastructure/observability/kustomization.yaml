@@ -3,9 +3,7 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - networkpolicy.yaml
-  - helm-repositories
   - kube-prometheus-stack
   - loki
-  - alloy
   - device-metrics-exporter
   - matrix-receiver

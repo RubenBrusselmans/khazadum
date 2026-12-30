@@ -21,7 +21,7 @@ The GitHub repository is a read-only mirror. This project is self-hosted with [F
 - Certificates: [cert-manager](https://cert-manager.io/)
 - Secrets: [SOPS](https://getsops.io/) + [age](https://github.com/FiloSottile/age)
 - Monitoring: [kube-prometheus-stack](https://github.com/prometheus-operator/kube-prometheus)
-- Logging: [Loki](https://grafana.com/oss/loki/) + [Alloy](https://grafana.com/oss/alloy-opentelemetry-collector/)
+- Logging: [Loki](https://grafana.com/oss/loki/)
 - Alerting: [matrix-alertmanager-receiver](https://github.com/metio/matrix-alertmanager-receiver)
 - Backups: [restic](https://restic.net/) to [Proton Drive using rclone](https://rclone.org/protondrive/)
 - SSO: [Keycloak](https://www.keycloak.org/)
