@@ -21,7 +21,8 @@ Component list: [README.md](README.md).
 - Every app goes in a separate namespace.
 - NetworkPolicy is default-deny ingress with traefik allow.
 - Namespace PSA labels enforce: restricted where possible.
-- `privileged: true` is required for pods with GPU access.
+- GPU pods: use `dri.khazadum.net/gpu` (device plugin in
+  `infrastructure/gpu/`), not `privileged: true`. s6 images must run as root — PSA baseline is their ceiling.
 - Persistent data is claimed through per-app PVCs.
 - Data shared with host uses static hostPath PV pairs.
 - Secrets are managed with SOPS/age, only the user can see them.
