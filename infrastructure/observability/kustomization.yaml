@@ -5,5 +5,4 @@ resources:
   - networkpolicy.yaml
   - kube-prometheus-stack
   - loki
-  - device-metrics-exporter
   - matrix-receiver

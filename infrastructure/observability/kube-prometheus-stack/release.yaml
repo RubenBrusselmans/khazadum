@@ -16,20 +16,6 @@ spec:
         ingressClassName: traefik
         hosts:
           - prometheus.khazadum.net
-      # the service monitor for device-metrics-exporter is declared here
-      # and not in a device-metrics-exporter manifest because this chart
-      # installs the ServiceMonitor CRD and must be applied first,
-      # otherwise the service monitor for device-metrics-exporter gets
-      # applied before the CRD (because of the flux apply order)
-      additionalServiceMonitors:
-        - name: device-metrics-exporter
-          selector:
-            matchLabels:
-              app: device-metrics-exporter
-          endpoints:
-            - port: metrics
-              interval: 30s
-              honorLabels: true
       prometheusSpec:
         additionalScrapeConfigs:
           - job_name: node-exporter
@@ -249,8 +235,8 @@ spec:
         prometheusOperator: true
 
     additionalPrometheusRulesMap:
-      # custom alert: page when the last successful backup run is more than
-      # 26h old (nightly job); resolves as soon as a later run succeeds.
+      # custom alert: page when the nightly backup run is more than
+      # 26h old; resolves as soon as a later run succeeds.
       # Do not go back to a kube_job_status_failed check: failed Job objects
       # linger in failedJobsHistoryLimit, so that alert never resolves.
       backup:
@@ -265,3 +251,18 @@ spec:
                 annotations:
                   summary: "Nightly backup has not succeeded"
                   description: "No successful backup run in the last 26 hours. Check `kubectl -n backup get jobs` and the rclone sidecar logs (`-c rclone`)."
+      # custom alert: the GPU sysfs metrics (node exporter textfile
+      # collector on the host) stopped reporting. Replaces the pod
+      # NotReady alerting the in-cluster exporter used to have.
+      gpu:
+        groups:
+          - name: gpu
+            rules:
+              - alert: GpuMetricsMissing
+                expr: absent(gpu_temp_celsius)
+                for: 10m
+                labels:
+                  severity: warning
+                annotations:
+                  summary: "GPU metrics stopped reporting"
+                  description: "gpu_temp_celsius has been absent for 10m. Check the gpu-metrics-textfile timer and the amdgpu sysfs on the host (node exporter :9100)."

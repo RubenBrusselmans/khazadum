@@ -4,6 +4,7 @@ resources:
   - git.yaml
   - observability.yaml
   - backup.yaml
+  - gpu.yaml
   - notifications.yaml
   - renovate.yaml
   - woodpecker.yaml
