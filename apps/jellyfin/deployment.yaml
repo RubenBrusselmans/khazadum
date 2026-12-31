@@ -21,12 +21,15 @@ spec:
         supplementalGroups: [303]
       containers:
         - name: jellyfin
-          image: lscr.io/linuxserver/jellyfin:latest@sha256:934dee66596a9e6c81ea838cb9c436ca22f6fa34642c2b87ca1b36c8e975e924
+          image: docker.io/jellyfin/jellyfin:12@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
+          securityContext:
+            runAsUser: 1001
+            runAsGroup: 100
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           env:
-            - name: PUID
-              value: "1001"
-            - name: PGID
-              value: "100"
             - name: TZ
               value: "Europe/Brussels"
           ports:
@@ -54,11 +57,8 @@ spec:
               mountPath: /config
             - name: data
               mountPath: /data
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: [ALL]
-              add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
+            - name: cache
+              mountPath: /cache
       volumes:
         - name: jellyfin-config
           persistentVolumeClaim:
@@ -66,3 +66,5 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: media
+        - name: cache
+          emptyDir: {}
