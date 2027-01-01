@@ -20,7 +20,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: wiki-js
-          image: docker.io/requarks/wiki:3@sha256:8eb431a4af58e9eded7713e420f170d929b396eec16dd6a8f5d724f1f83d0567
+          image: docker.io/requarks/wiki:3@sha256:4212c1c4ff77a6d52c74ace9dec8db69a54860f8bdd0bb9d8cd35bcbfab26f56
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
